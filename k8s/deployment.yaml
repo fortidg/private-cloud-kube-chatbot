@@ -1,0 +1,85 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chatbot
+  namespace: chatbot
+  labels:
+    app: chatbot
+spec:
+  # Keep at 1: settings are held in memory, so a second replica would serve a
+  # different configuration depending on which pod the request lands on.
+  replicas: 1
+  selector:
+    matchLabels:
+      app: chatbot
+  template:
+    metadata:
+      labels:
+        app: chatbot
+    spec:
+      # Grants patch access to the chatbot-users Secret only; see rbac.yaml.
+      serviceAccountName: chatbot
+      # Uncomment if your registry requires authentication. Create the Secret
+      # in this namespace before deploying (see README).
+      # imagePullSecrets:
+      #   - name: registry-credentials
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: chatbot
+          image: registry.example.internal/chatbot:v1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - secretRef:
+                name: chatbot-config
+          env:
+            - name: LOG_LEVEL
+              value: INFO
+            # Where the user table is persisted. Blank disables persistence, which
+            # makes account changes revert on every restart.
+            - name: USERS_SECRET_NAME
+              value: chatbot-users
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          readinessProbe:
+            # /healthz, not /readyz: the pod should take traffic so the operator can
+            # reach the settings UI even before an LLM endpoint is configured.
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        # Required because the root filesystem is read-only.
+        - name: tmp
+          emptyDir: {}

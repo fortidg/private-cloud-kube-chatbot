@@ -1,0 +1,17 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+.DS_Store
+.env
+
+# Contains real credentials — apply it, never commit it.
+k8s/secret.yaml
+
+# Self-signed TLS material — regenerate with k8s/make-tls-cert.sh, never commit.
+k8s/tls/
+
+notes.txt
+
+# Local OAuth tokens
+*.tok

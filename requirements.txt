@@ -1,0 +1,8 @@
+# Pinned so image builds are reproducible.
+fastapi==0.141.1
+uvicorn[standard]==0.52.4
+httpx==0.28.1
+pydantic==2.13.5
+
+# Brings in httpx2, which its Streamable HTTP transport uses.
+mcp==2.2.0

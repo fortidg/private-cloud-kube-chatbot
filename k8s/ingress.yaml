@@ -1,0 +1,31 @@
+# Optional: requires an ingress controller reachable from your private network.
+# Replace chat.example.internal with the DNS name users will open. The TLS Secret
+# must contain a certificate valid for that name.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: chatbot
+  namespace: chatbot
+  annotations:
+    # ingress-nginx: keep slow LLM responses and SSE streams alive.
+    # Remove or adapt these annotations for another ingress controller.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - chat.example.internal
+      secretName: chatbot-tls
+  rules:
+    - host: chat.example.internal
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: chatbot
+                port:
+                  name: http

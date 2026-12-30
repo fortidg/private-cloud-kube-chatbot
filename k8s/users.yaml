@@ -1,0 +1,38 @@
+# Holds the user table (usernames, roles, scrypt password hashes).
+#
+# ############################################################################
+# # APPLY THIS ONCE, AT INSTALL TIME ONLY.                                   #
+# # `kubectl apply -f k8s/users.yaml` again resets users.json to [] and       #
+# # DELETES EVERY ACCOUNT, including passwords changed in the UI. Prefer the  #
+# # imperative form below, which fails harmlessly if the Secret exists:       #
+# #                                                                          #
+# #   kubectl create secret generic chatbot-users \                      #
+# #     --namespace chatbot --from-literal=users.json='[]'                #
+# ############################################################################
+#
+# Apply it BEFORE the Deployment: the app is not allowed to create Secrets (see
+# rbac.yaml), only to patch this one.
+#
+# Starting empty is the normal case. On first boot the app seeds an admin account
+# from APP_USERNAME / APP_PASSWORD in chatbot-config and writes it here; from
+# then on this Secret is the source of truth and those env values are ignored.
+#
+# To pre-create accounts by hand, generate a table with:
+#
+#   python -m app.users admin:my-admin-password alice:her-password:viewer
+#
+# and paste the JSON array as the users.json value. You may also put plaintext in a
+# `password` field - the app hashes it on load and rewrites this Secret - but then the
+# plaintext sits in your shell history and in etcd until that happens.
+#
+# Inspect the live table (hashes only, no plaintext) with:
+#   kubectl get secret -n chatbot chatbot-users \
+#     -o jsonpath='{.data.users\.json}' | base64 -d
+apiVersion: v1
+kind: Secret
+metadata:
+  name: chatbot-users
+  namespace: chatbot
+type: Opaque
+stringData:
+  users.json: "[]"

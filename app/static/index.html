@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kubernetes Chatbot</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<!-- Sign-in view. Shown until /api/me succeeds; the rest of the page stays hidden. -->
+<div id="login-view" class="login hidden">
+  <form id="login-form" class="login-card">
+    <h1>Kubernetes Chatbot</h1>
+    <p class="muted">Sign in to continue.</p>
+    <label for="login-username">Username</label>
+    <input id="login-username" type="text" autocomplete="username" autocapitalize="none" required>
+    <label for="login-password">Password</label>
+    <input id="login-password" type="password" autocomplete="current-password" required>
+    <button id="login-btn" type="submit">Sign in</button>
+    <p id="login-error" class="login-error"></p>
+  </form>
+</div>
+
+<div class="app hidden" id="app-view">
+  <header>
+    <h1>Kubernetes Chatbot</h1>
+    <div class="header-right">
+      <span id="status" class="status"></span>
+      <span id="whoami" class="whoami"></span>
+      <button id="clear-btn" class="ghost">Clear chat</button>
+      <button id="settings-btn" class="ghost">Settings</button>
+      <button id="logout-btn" class="ghost">Sign out</button>
+    </div>
+  </header>
+
+  <main id="transcript" aria-live="polite">
+    <div class="empty" id="empty-state">
+      <p>No messages yet.</p>
+      <p class="muted">Configure your LLM endpoint in <strong>Settings</strong>, then say hello.</p>
+    </div>
+  </main>
+
+  <form id="composer">
+    <textarea id="input" rows="1" placeholder="Send a message… (Enter to send, Shift+Enter for newline)"></textarea>
+    <button id="send-btn" type="submit">Send</button>
+    <button id="stop-btn" type="button" class="ghost hidden">Stop</button>
+  </form>
+</div>
+
+<!-- Settings drawer -->
+<div id="overlay" class="overlay hidden"></div>
+<aside id="drawer" class="drawer hidden" aria-label="Settings">
+  <div class="drawer-head">
+    <h2>Settings</h2>
+    <button id="close-btn" class="ghost">Close</button>
+  </div>
+
+  <div class="drawer-body">
+    <p id="readonly-banner" class="banner hidden">
+      You have <strong>read-only</strong> access. These settings are visible but an
+      administrator must change them.
+    </p>
+
+    <section class="config-section">
+      <h3>LLM API</h3>
+      <label for="base_url">Base URL</label>
+      <input id="base_url" type="text" placeholder="https://api.openai.com/v1" autocomplete="off">
+      <p class="hint">OpenAI-compatible endpoint. <code>/chat/completions</code> is appended automatically.</p>
+
+      <label for="api_key">API Key</label>
+      <input id="api_key" type="password" placeholder="sk-…" autocomplete="off">
+      <p class="hint" id="key-hint"></p>
+
+      <label for="model">Model</label>
+      <input id="model" type="text" placeholder="gpt-4o-mini" autocomplete="off">
+
+      <div class="row">
+        <div>
+          <label for="temperature">Temperature</label>
+          <input id="temperature" type="number" min="0" max="2" step="0.1">
+        </div>
+        <div>
+          <label for="max_tokens">Max tokens</label>
+          <input id="max_tokens" type="number" min="1" step="128">
+        </div>
+      </div>
+
+      <label class="toggle">
+        <input id="verify_tls" type="checkbox">
+        <span>Verify TLS certificate</span>
+      </label>
+      <p class="hint" id="tls-hint">Turn off only for an internal gateway with a self-signed
+        certificate.</p>
+    </section>
+
+    <section class="config-section">
+      <h3>System prompt</h3>
+      <textarea id="system_prompt" rows="6" placeholder="You are a helpful assistant."></textarea>
+    </section>
+
+    <section class="config-section">
+      <div class="section-head">
+        <h3>MCP tools</h3>
+        <label class="toggle">
+          <input id="mcp_enabled" type="checkbox">
+          <span>Enable</span>
+        </label>
+      </div>
+      <p class="hint">Remote MCP servers over Streamable HTTP. Tools are exposed to the model as
+        <code>server__tool</code>.</p>
+      <div id="mcp-list"></div>
+      <button id="add-mcp" type="button" class="ghost">+ Add MCP server</button>
+    </section>
+
+    <!-- Everyone can change their own password. -->
+    <section id="account-section">
+      <h3>Your account</h3>
+      <p class="hint" id="account-hint"></p>
+      <form id="password-form">
+        <label for="current_password">Current password</label>
+        <input id="current_password" type="password" autocomplete="current-password">
+        <label for="new_password">New password</label>
+        <input id="new_password" type="password" autocomplete="new-password">
+        <label for="confirm_password">Confirm new password</label>
+        <input id="confirm_password" type="password" autocomplete="new-password">
+        <div class="mcp-row">
+          <button id="password-btn" type="submit" class="ghost">Change my password</button>
+          <span id="password-status" class="mcp-result muted"></span>
+        </div>
+      </form>
+    </section>
+
+    <!-- Admins only; hidden entirely for viewers. -->
+    <section id="users-section" class="hidden">
+      <h3>Users</h3>
+      <p class="hint" id="users-hint"></p>
+      <div id="users-list"></div>
+      <details id="add-user-details">
+        <summary>+ Add a user</summary>
+        <form id="add-user-form">
+          <label for="new_username">Username</label>
+          <input id="new_username" type="text" autocapitalize="none" placeholder="alice" autocomplete="off">
+          <label for="new_user_password">Password</label>
+          <input id="new_user_password" type="password" autocomplete="new-password">
+          <label for="new_user_role">Role</label>
+          <select id="new_user_role">
+            <option value="viewer">viewer — can chat, cannot change settings</option>
+            <option value="admin">admin — full access, manages users</option>
+          </select>
+          <div class="mcp-row">
+            <button id="add-user-btn" type="submit" class="ghost">Create user</button>
+            <span id="add-user-status" class="mcp-result muted"></span>
+          </div>
+        </form>
+      </details>
+    </section>
+  </div>
+
+  <div class="drawer-foot">
+    <span id="save-status" class="muted"></span>
+    <button id="save-btn">Save settings</button>
+  </div>
+</aside>
+
+<template id="mcp-template">
+  <div class="mcp-card">
+    <div class="mcp-row">
+      <label class="toggle">
+        <input type="checkbox" class="mcp-enabled">
+        <span>On</span>
+      </label>
+      <input type="text" class="mcp-name" placeholder="Name (e.g. github)">
+      <button type="button" class="ghost mcp-remove" title="Remove">&times;</button>
+    </div>
+    <input type="text" class="mcp-url" placeholder="https://example.com/mcp">
+    <details>
+      <summary>Auth headers</summary>
+      <div class="mcp-headers"></div>
+      <button type="button" class="ghost mcp-add-header">+ Add header</button>
+    </details>
+    <div class="mcp-row">
+      <button type="button" class="ghost mcp-test">Test connection</button>
+      <span class="mcp-result muted"></span>
+    </div>
+  </div>
+</template>
+
+<template id="header-template">
+  <div class="header-row">
+    <input type="text" class="header-name" placeholder="Authorization">
+    <input type="password" class="header-value" placeholder="Bearer …">
+    <button type="button" class="ghost header-remove" title="Remove">&times;</button>
+  </div>
+</template>
+
+<template id="user-template">
+  <div class="user-card">
+    <div class="mcp-row">
+      <strong class="user-name"></strong>
+      <span class="badge user-you hidden">you</span>
+      <select class="user-role">
+        <option value="viewer">viewer</option>
+        <option value="admin">admin</option>
+      </select>
+      <button type="button" class="ghost user-delete" title="Delete user">&times;</button>
+    </div>
+    <details>
+      <summary>Reset password</summary>
+      <input type="password" class="user-password" autocomplete="new-password" placeholder="New password">
+      <div class="mcp-row">
+        <button type="button" class="ghost user-save-password">Set password</button>
+        <span class="mcp-result muted user-result"></span>
+      </div>
+    </details>
+  </div>
+</template>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

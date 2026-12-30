@@ -1,0 +1,43 @@
+# Lets the pod read and update ONLY the Secret holding the user table, so password
+# and role changes made in the UI survive a restart.
+#
+# Deliberately scoped as tightly as Kubernetes allows:
+#   - a Role (namespaced), not a ClusterRole
+#   - resourceNames pinned to the one Secret
+#   - no `list` or `watch`, which resourceNames cannot restrict and would therefore
+#     expose every Secret in the namespace, including the LLM API key
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: chatbot
+  namespace: chatbot
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: chatbot-users
+  namespace: chatbot
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["chatbot-users"]
+    verbs: ["get", "patch", "update"]
+  # Note there is no `create` verb. Kubernetes cannot scope `create` to a single
+  # resourceName (the name lives in the request body, which admission checks don't
+  # see), so granting it would let the pod create *any* Secret in the namespace.
+  # Apply k8s/users.yaml first instead - an empty Secret is enough, and the app
+  # patches it from then on.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: chatbot-users
+  namespace: chatbot
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: chatbot-users
+subjects:
+  - kind: ServiceAccount
+    name: chatbot
+    namespace: chatbot
